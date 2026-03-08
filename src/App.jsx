@@ -97,7 +97,7 @@ export default function App() {
           <button onClick={() => { if (window.confirm('Réinitialiser le CV ?')) setCV(JSON.parse(JSON.stringify(initialCV))) }}
             style={hBtn('rgba(255,255,255,0.12)', '#fff')} title="Réinitialiser">↺</button>
 
-          <button onClick={() => printCV(cv, slotsHook.slots)} style={hBtn(C.orangeDark, '#fff', true)}>
+          <button onClick={() => printCV(cv)} style={hBtn(C.orangeDark, '#fff', true)}>
             {isMobile ? '🖨️' : '🖨️ PDF'}
           </button>
         </div>

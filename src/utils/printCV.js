@@ -1,8 +1,8 @@
 import { C } from '../data.js'
 
-function encodeSlots(slots) {
+function encodeCV(cv) {
   try {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(slots))))
+    return btoa(unescape(encodeURIComponent(JSON.stringify(cv))))
   } catch { return '' }
 }
 
@@ -14,11 +14,11 @@ function safeName(cv) {
   return `CvEditor-${base}-${date}`
 }
 
-export function printCV(cv, slots = []) {
-  const encoded = encodeSlots(slots)
+export function printCV(cv) {
+  const encoded = encodeCV(cv)
   const filename = safeName(cv)
 
-  // Embed data in title: "filename|base64data"
+  // Embed only the current CV in the title: "filename|base64data"
   // The browser preserves document.title as /Title in the PDF
   const titleWithData = `${filename}|${encoded}`
 
@@ -142,8 +142,8 @@ export function printCV(cv, slots = []) {
   setTimeout(() => win.print(), 500)
 }
 
-// Extract slots from PDF /Title field: "CvEditor-NAME|BASE64DATA"
-export function extractSlotsFromPDF(file) {
+// Extract CV data from PDF /Title field: "CvEditor-NAME-DATE|BASE64_CV_JSON"
+export function extractCVFromPDF(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = (e) => {
@@ -151,56 +151,41 @@ export function extractSlotsFromPDF(file) {
         const bytes = e.target.result
         const text = new TextDecoder('latin-1').decode(bytes)
 
-        // Strategy 1: look for /Title (filename|base64)
+        // Strategy 1: plain ASCII /Title (filename|base64)
         const titleMatch = text.match(/\/Title\s*\(([^)]+)\)/)
         if (titleMatch) {
-          const titleVal = titleMatch[1]
-          const pipeIdx = titleVal.indexOf('|')
+          const pipeIdx = titleMatch[1].indexOf('|')
           if (pipeIdx !== -1) {
-            const b64 = titleVal.slice(pipeIdx + 1)
-            const decoded = decodeURIComponent(escape(atob(b64)))
-            const slots = JSON.parse(decoded)
-            resolve(slots)
-            return
+            const b64 = titleMatch[1].slice(pipeIdx + 1)
+            const cv = JSON.parse(decodeURIComponent(escape(atob(b64))))
+            resolve(cv); return
           }
         }
 
-        // Strategy 2: scan for pipe-separated base64 anywhere in binary (UTF-16 title)
-        // Chrome embeds title as UTF-16 in stream — scan for the | separator pattern
+        // Strategy 2: UTF-16 title embedded in binary stream (Chrome/Edge)
         const raw = new Uint8Array(bytes)
-        // Look for ASCII pipe character 0x7C preceded by our filename pattern
         for (let i = 0; i < raw.length - 10; i++) {
-          if (raw[i] === 0x7C) { // '|'
-            // Try to read base64 data after pipe (ASCII bytes)
-            let b64 = ''
-            let j = i + 1
-            while (j < raw.length && j < i + 6000) {
+          if (raw[i] === 0x7C) { // '|' pipe
+            let b64 = '', j = i + 1
+            while (j < raw.length && j < i + 8000) {
               const c = raw[j]
               if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
                   (c >= 48 && c <= 57) || c === 43 || c === 47 || c === 61) {
-                b64 += String.fromCharCode(c)
-                j++
-              } else if (c === 0) {
-                j++ // skip UTF-16 null bytes
-              } else {
-                break
-              }
+                b64 += String.fromCharCode(c); j++
+              } else if (c === 0) { j++ } // skip UTF-16 null bytes
+              else { break }
             }
-            if (b64.length > 100) {
+            if (b64.length > 50) {
               try {
-                const decoded = decodeURIComponent(escape(atob(b64)))
-                const slots = JSON.parse(decoded)
-                if (Array.isArray(slots) && slots.length === 5) {
-                  resolve(slots)
-                  return
-                }
+                const cv = JSON.parse(decodeURIComponent(escape(atob(b64))))
+                if (cv && cv.nom !== undefined) { resolve(cv); return }
               } catch {}
             }
           }
         }
 
-        reject(new Error('Aucune donnée CV trouvée dans ce PDF.\nCe PDF a-t-il été généré par CV Editor ?'))
-      } catch (err) {
+        reject(new Error('Aucune donnée CV trouvée.\nCe PDF a-t-il été généré par CV Editor ?'))
+      } catch {
         reject(new Error('Impossible de lire les données du PDF.'))
       }
     }

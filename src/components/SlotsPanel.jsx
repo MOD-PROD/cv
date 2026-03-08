@@ -12,7 +12,7 @@ function fmt(iso) {
 
 export default function SlotsPanel({
   slots, saveToSlot, loadFromSlot, deleteSlot,
-  importFromPDF, importError, setImportError,
+  importFromPDF, importError, setImportError, importing,
 }) {
   const { t } = useTheme()
   const [confirmSave, setConfirmSave] = useState(null)
@@ -45,17 +45,18 @@ export default function SlotsPanel({
       }}>
         <div>
           <div style={{ fontSize: 13, fontWeight: 700, color: t.text, marginBottom: 3 }}>
-            📥 Restaurer depuis un PDF
+            📥 Ouvrir un PDF CV Editor
           </div>
           <div style={{ fontSize: 11, color: t.textSub }}>
-            Importez un PDF généré par CV Editor pour récupérer toutes les sauvegardes qu'il contient.
+            Le PDF s'ouvre directement dans l'éditeur pour modification.
           </div>
         </div>
         <button
           onClick={importFromPDF}
-          style={{ background: C.teal, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+          disabled={importing}
+          style={{ background: importing ? t.border : C.teal, color: '#fff', border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: importing ? 'default' : 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
         >
-          Ouvrir PDF
+          {importing ? '⏳ Lecture…' : 'Ouvrir PDF'}
         </button>
       </div>
 
@@ -167,7 +168,7 @@ export default function SlotsPanel({
         background: t.bgHover, border: `1px solid ${t.border}`,
         fontSize: 11, color: t.textSub, lineHeight: 1.6,
       }}>
-        💡 <strong>Astuce :</strong> Chaque PDF téléchargé via le bouton <strong>🖨️ PDF</strong> contient automatiquement toutes vos sauvegardes. Réimportez n'importe quel PDF pour les retrouver.
+        💡 <strong>Astuce :</strong> Chaque PDF téléchargé via <strong>🖨️ PDF</strong> contient les données du CV. Ouvrez-le ici pour le modifier directement.
       </div>
     </div>
   )
