@@ -1,77 +1,72 @@
 import { C } from '../data.js'
 
-// ── Encode all 5 slots into PDF metadata (invisible at reading) ──────────────
-// We inject a base64-encoded JSON string into the PDF's XMP metadata block.
-// Standard readers display the visual CV only; the data is in /Keywords field.
-
 function encodeSlots(slots) {
   try {
     return btoa(unescape(encodeURIComponent(JSON.stringify(slots))))
   } catch { return '' }
 }
 
-// ── Generate safe filename ───────────────────────────────────────────────────
 function safeName(cv) {
   const n = `${cv.nom || 'CV'}-${cv.prenom || ''}`.trim()
-  return 'CvEditor-' + n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]/g, '_')
+  const base = n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9-_]/g, '_')
+  const d = new Date()
+  const date = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`
+  return `CvEditor-${base}-${date}`
 }
 
-// ── Main export function ─────────────────────────────────────────────────────
 export function printCV(cv, slots = []) {
   const encoded = encodeSlots(slots)
   const filename = safeName(cv)
+
+  // Embed data in title: "filename|base64data"
+  // The browser preserves document.title as /Title in the PDF
+  const titleWithData = `${filename}|${encoded}`
 
   const win = window.open('', '_blank')
   win.document.write(`<!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8"/>
-  <title>${filename}</title>
+  <title>${titleWithData}</title>
   <style>
     @page { size: A4; margin: 0; }
     * { margin:0; padding:0; box-sizing:border-box; }
     body { width:210mm; height:297mm; font-family:Verdana,Geneva,sans-serif; font-size:9pt; }
     .page { display:flex; width:210mm; min-height:297mm; }
 
-    /* LEFT */
     .left { width:47mm; background:${C.teal}; flex-shrink:0; }
     .left-content { padding:8mm 4mm; }
     .contact { margin-bottom:6mm; }
     .contact p { font-size:7.5pt; color:#000; line-height:1.5; }
     .exp-title-bar { background:${C.orangeDark}; padding:2.5mm 3mm; margin:3mm 0 4mm; text-align:center; }
-    .exp-title-bar span { font-size:7pt; font-weight:700; color:#fff; font-family:Verdana; display:block; }
-    .exp-item { margin-bottom:5mm; }
+    .exp-title-bar span { font-size:7pt; font-weight:700; color:#fff; font-family:Verdana; display:block; line-height:1.3; }
+    .exp-item { margin-bottom:4mm; }
     .exp-periode { font-size:7.5pt; font-weight:700; color:#000; }
     .exp-entreprise { font-size:7.5pt; font-weight:700; color:#000; }
     .exp-poste { font-size:7.5pt; color:#000; line-height:1.4; white-space:pre-line; }
 
-    /* RIGHT */
     .right { flex:1; background:#fff; }
     .header { position:relative; padding:6mm 8mm 0; min-height:40mm; }
-    .name { font-family:Corbel,Georgia,serif; font-size:22pt; font-weight:700; color:${C.orangeName}; line-height:1; }
+    .name { font-family:Georgia,serif; font-size:22pt; font-weight:700; color:${C.orangeName}; line-height:1; }
     .subtitle-wrap { position:absolute; right:8mm; top:6mm; width:65mm; }
     .subtitle { font-family:Arial,sans-serif; font-size:8pt; color:${C.orangeSub}; line-height:1.5; }
     .title-bar { background:${C.orangeDark}; padding:4mm 8mm; margin-top:3mm; text-align:center; }
-    .title-bar p { font-family:Corbel,Georgia,serif; font-size:14pt; font-weight:700; color:#fff; line-height:1.5; }
+    .title-bar p { font-family:Georgia,serif; font-size:14pt; font-weight:700; color:#fff; line-height:1.5; }
     .profile { padding:4mm 8mm; }
     .profile p { font-size:7.5pt; color:#000; line-height:1.6; white-space:pre-line; }
-    .teal-line { height:1.5pt; background:${C.teal}; margin:2mm 0; }
+    .teal-line { height:1.5pt; background:${C.teal}; margin:2mm 8mm; }
     .section { padding:0 8mm; margin-bottom:3mm; }
     .section-title-bar { background:${C.teal}; padding:1.5mm 3mm; margin-bottom:3mm; }
-    .section-title-bar span { font-family:Corbel,Georgia,serif; font-size:9pt; font-weight:700; color:#fff; }
+    .section-title-bar span { font-family:Georgia,serif; font-size:9pt; font-weight:700; color:#fff; }
     .comp-cat-line { border-bottom:1pt solid ${C.teal}; padding-bottom:1mm; margin-bottom:2mm; font-size:8pt; font-weight:700; color:#000; }
     .comp-item { display:flex; gap:2mm; margin-bottom:1mm; }
     .comp-item span { font-size:7.5pt; color:#000; line-height:1.4; }
-    .bullet { flex-shrink:0; }
     .form-item { display:flex; gap:2mm; margin-bottom:2mm; }
     .form-item span { font-size:7.5pt; color:#000; line-height:1.4; }
     @media print { body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
   </style>
 </head>
 <body>
-<!--
-  CV_EDITOR_DATA:${encoded}
--->
 <div class="page">
   <div class="left">
     <div class="left-content">
@@ -113,7 +108,7 @@ export function printCV(cv, slots = []) {
       <p>${cv.profil.replace(/\n/g,'<br/>')}</p>
     </div>
 
-    <div class="teal-line" style="margin:0 8mm"></div>
+    <div class="teal-line"></div>
 
     <div class="section">
       <div class="section-title-bar"><span>COMPÉTENCES</span></div>
@@ -122,7 +117,7 @@ export function printCV(cv, slots = []) {
           <div class="comp-cat-line">${cat}</div>
           ${items.map(item => `
             <div class="comp-item">
-              <span class="bullet">•</span>
+              <span>•</span>
               <span>${item}</span>
             </div>
           `).join('')}
@@ -134,7 +129,7 @@ export function printCV(cv, slots = []) {
       <div class="section-title-bar"><span>FORMATIONS</span></div>
       ${cv.formations.map(f => `
         <div class="form-item">
-          <span class="bullet">•</span>
+          <span>•</span>
           <span><strong>${f.annee}</strong> : ${f.description}</span>
         </div>
       `).join('')}
@@ -144,31 +139,72 @@ export function printCV(cv, slots = []) {
 </body>
 </html>`)
   win.document.close()
-
-  // Set the print filename via document.title (used by browser save dialog)
-  win.document.title = filename
-
   setTimeout(() => win.print(), 500)
 }
 
-// ── Extract slots embedded in a PDF file ─────────────────────────────────────
+// Extract slots from PDF /Title field: "CvEditor-NAME|BASE64DATA"
 export function extractSlotsFromPDF(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = (e) => {
       try {
-        const text = e.target.result
-        const match = text.match(/CV_EDITOR_DATA:([A-Za-z0-9+/=]+)/)
-        if (!match) { reject(new Error('Aucune donnée CV trouvée dans ce PDF.')); return }
-        const decoded = decodeURIComponent(escape(atob(match[1])))
-        const slots = JSON.parse(decoded)
-        resolve(slots)
+        const bytes = e.target.result
+        const text = new TextDecoder('latin-1').decode(bytes)
+
+        // Strategy 1: look for /Title (filename|base64)
+        const titleMatch = text.match(/\/Title\s*\(([^)]+)\)/)
+        if (titleMatch) {
+          const titleVal = titleMatch[1]
+          const pipeIdx = titleVal.indexOf('|')
+          if (pipeIdx !== -1) {
+            const b64 = titleVal.slice(pipeIdx + 1)
+            const decoded = decodeURIComponent(escape(atob(b64)))
+            const slots = JSON.parse(decoded)
+            resolve(slots)
+            return
+          }
+        }
+
+        // Strategy 2: scan for pipe-separated base64 anywhere in binary (UTF-16 title)
+        // Chrome embeds title as UTF-16 in stream — scan for the | separator pattern
+        const raw = new Uint8Array(bytes)
+        // Look for ASCII pipe character 0x7C preceded by our filename pattern
+        for (let i = 0; i < raw.length - 10; i++) {
+          if (raw[i] === 0x7C) { // '|'
+            // Try to read base64 data after pipe (ASCII bytes)
+            let b64 = ''
+            let j = i + 1
+            while (j < raw.length && j < i + 6000) {
+              const c = raw[j]
+              if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+                  (c >= 48 && c <= 57) || c === 43 || c === 47 || c === 61) {
+                b64 += String.fromCharCode(c)
+                j++
+              } else if (c === 0) {
+                j++ // skip UTF-16 null bytes
+              } else {
+                break
+              }
+            }
+            if (b64.length > 100) {
+              try {
+                const decoded = decodeURIComponent(escape(atob(b64)))
+                const slots = JSON.parse(decoded)
+                if (Array.isArray(slots) && slots.length === 5) {
+                  resolve(slots)
+                  return
+                }
+              } catch {}
+            }
+          }
+        }
+
+        reject(new Error('Aucune donnée CV trouvée dans ce PDF.\nCe PDF a-t-il été généré par CV Editor ?'))
       } catch (err) {
         reject(new Error('Impossible de lire les données du PDF.'))
       }
     }
     reader.onerror = () => reject(new Error('Erreur de lecture du fichier.'))
-    // Read as text — PDF is binary but our marker is ASCII-safe
-    reader.readAsBinaryString(file)
+    reader.readAsArrayBuffer(file)
   })
 }
