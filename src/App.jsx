@@ -1,12 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { C, initialCV } from './data.js'
 import { useTheme } from './ThemeContext.jsx'
-import { useSlots } from './hooks/useSlots.js'
 import { printCV } from './utils/printCV.js'
-import { GhostingProvider } from './GhostingContext.jsx'
+import { GhostingProvider, useGhosting } from './GhostingContext.jsx'
 import CVPreview        from './components/CVPreview.jsx'
-import SlotsPanel       from './components/SlotsPanel.jsx'
-import CloudPanel       from './components/CloudPanel.jsx'
+import CloudPanel, { SaveStatusBadge } from './components/CloudPanel.jsx'
 import SectionIdentite    from './sections/SectionIdentite.jsx'
 import SectionProfil      from './sections/SectionProfil.jsx'
 import SectionCompetences from './sections/SectionCompetences.jsx'
@@ -14,32 +12,64 @@ import SectionFormations  from './sections/SectionFormations.jsx'
 import SectionExperiences from './sections/SectionExperiences.jsx'
 
 const SECTIONS = [
-  { id: 'identite',    label: 'Identité',      icon: '👤' },
-  { id: 'profil',      label: 'Profil',         icon: '✍️' },
-  { id: 'competences', label: 'Compétences',    icon: '⚡' },
-  { id: 'formations',  label: 'Formations',     icon: '🎓' },
-  { id: 'experiences', label: 'Expériences',    icon: '💼' },
-  { id: 'slots',       label: 'Sauvegardes',    icon: '🗂️' },
-  { id: 'cloud',       label: 'Cloud',          icon: '👻' },
+  { id: 'identite',    label: 'Identité',    icon: '👤' },
+  { id: 'profil',      label: 'Profil',      icon: '✍️' },
+  { id: 'competences', label: 'Compétences', icon: '⚡' },
+  { id: 'formations',  label: 'Formations',  icon: '🎓' },
+  { id: 'experiences', label: 'Expériences', icon: '💼' },
+  { id: 'cloud',       label: 'Cloud',       icon: '👻' },
 ]
 
-const MOBILE_SECTIONS = SECTIONS.filter(s => s.id !== 'slots' && s.id !== 'cloud')
+const MOBILE_SECTIONS = SECTIONS.filter(s => s.id !== 'cloud')
 
-export default function App() {
+function AppInner() {
   const { dark, setDark, t } = useTheme()
-  const [cv, setCV]               = useState(JSON.parse(JSON.stringify(initialCV)))
-  const [active, setActive]       = useState('identite')
-  const [showPreview, setShowPreview] = useState(false)
-  const [isMobile, setIsMobile]   = useState(window.innerWidth < 768)
-  const [isTablet, setIsTablet]   = useState(window.innerWidth < 1140)
+  const { autosave, saves, cloudLoad } = useGhosting()
 
-  const slotsHook = useSlots(cv, setCV)
+  const [cv, setCV]                   = useState(JSON.parse(JSON.stringify(initialCV)))
+  const [active, setActive]           = useState('identite')
+  const [showPreview, setShowPreview] = useState(false)
+  const [isMobile, setIsMobile]       = useState(window.innerWidth < 768)
+  const [isTablet, setIsTablet]       = useState(window.innerWidth < 1140)
+  // 0 = live (current edit), 1..n = saves[n-1] (older versions)
+  const [previewIdx, setPreviewIdx]   = useState(0)
+  const [previewCV, setPreviewCV]     = useState(null)
 
   useEffect(() => {
     const h = () => { setIsMobile(window.innerWidth < 768); setIsTablet(window.innerWidth < 1140) }
     window.addEventListener('resize', h)
     return () => window.removeEventListener('resize', h)
   }, [])
+
+  // Reset to live when new save lands
+  useEffect(() => { setPreviewIdx(0); setPreviewCV(null) }, [saves.length])
+
+  const setAndSave = (next) => {
+    const val = typeof next === 'function' ? next(cv) : next
+    setCV(val)
+    autosave(val)
+  }
+
+  // Navigate preview: prev = older, next = newer/live
+  const navigatePreview = useCallback(async (dir) => {
+    const total = saves.length  // 0 = live, 1..total = versions
+    const next = previewIdx + dir
+    if (next < 0 || next > total) return
+    setPreviewIdx(next)
+    if (next === 0) {
+      setPreviewCV(null) // live
+    } else {
+      try {
+        const data = await cloudLoad(saves[next - 1].recordId)
+        setPreviewCV(data || null)
+      } catch { setPreviewCV(null) }
+    }
+  }, [previewIdx, saves, cloudLoad])
+
+  const displayCV = previewIdx === 0 ? cv : (previewCV || cv)
+  const previewLabel = previewIdx === 0
+    ? 'Live'
+    : `v${saves.length - previewIdx + 1} · ${fmtShort(saves[previewIdx - 1]?.savedAt)}`
 
   const previewPanelW = isTablet ? 340 : 430
   const scale = previewPanelW / 794
@@ -53,18 +83,56 @@ export default function App() {
 
   const EditorContent = () => (
     <>
-      {active === 'identite'    && <SectionIdentite    cv={cv} setCV={setCV} />}
-      {active === 'profil'      && <SectionProfil      cv={cv} setCV={setCV} />}
-      {active === 'competences' && <SectionCompetences cv={cv} setCV={setCV} />}
-      {active === 'formations'  && <SectionFormations  cv={cv} setCV={setCV} />}
-      {active === 'experiences' && <SectionExperiences cv={cv} setCV={setCV} />}
-      {active === 'slots'       && <SlotsPanel {...slotsHook} />}
-      {active === 'cloud'       && <CloudPanel cv={cv} setCV={setCV} />}
+      {active === 'identite'    && <SectionIdentite    cv={cv} setCV={setAndSave} />}
+      {active === 'profil'      && <SectionProfil      cv={cv} setCV={setAndSave} />}
+      {active === 'competences' && <SectionCompetences cv={cv} setCV={setAndSave} />}
+      {active === 'formations'  && <SectionFormations  cv={cv} setCV={setAndSave} />}
+      {active === 'experiences' && <SectionExperiences cv={cv} setCV={setAndSave} />}
+      {active === 'cloud'       && <CloudPanel cv={cv} setCV={setAndSave} />}
     </>
   )
 
+  // Preview panel with navigation arrows
+  const PreviewPanel = () => (
+    <div style={{ width: previewPanelW + 32, background: '#111', overflowY: 'auto', flexShrink: 0, borderLeft: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column' }}>
+      {/* Header with nav */}
+      <div style={{ padding: '8px 12px', borderBottom: '1px solid #222', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+        <button
+          onClick={() => navigatePreview(1)}
+          disabled={previewIdx >= saves.length}
+          title="Version précédente"
+          style={navArrowStyle(previewIdx < saves.length)}
+        >←</button>
+
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ color: previewIdx === 0 ? C.teal : '#e0b84a', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>
+            {previewLabel}
+          </div>
+          {saves.length > 0 && (
+            <div style={{ color: '#555', fontSize: 9, marginTop: 1 }}>
+              {previewIdx === 0 ? `${saves.length} version${saves.length > 1 ? 's' : ''} saved` : `← plus récent  ·  plus ancien →`}
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={() => navigatePreview(-1)}
+          disabled={previewIdx === 0}
+          title="Version suivante (plus récente)"
+          style={navArrowStyle(previewIdx > 0)}
+        >→</button>
+      </div>
+
+      {/* CV preview */}
+      <div style={{ padding: 16, display: 'flex', justifyContent: 'center' }}>
+        <div style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.6)', opacity: previewIdx > 0 && !previewCV ? 0.4 : 1, transition: 'opacity .2s' }}>
+          <CVPreview cv={displayCV} scale={scale} />
+        </div>
+      </div>
+    </div>
+  )
+
   return (
-    <GhostingProvider>
     <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: t.bg, fontFamily: 'Verdana, Geneva, sans-serif', transition: 'background 0.3s, color 0.3s' }}>
 
       {/* ══ HEADER ══ */}
@@ -82,11 +150,7 @@ export default function App() {
         </div>
 
         <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexShrink: 0 }}>
-          <button onClick={() => setActive('slots')}
-            style={hBtn(active === 'slots' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.15)', '#fff')}
-            title="Sauvegardes">
-            {isMobile ? '🗂️' : '🗂️ Sauvegardes'}
-          </button>
+          {!isMobile && <SaveStatusBadge />}
 
           <button onClick={() => setActive('cloud')}
             style={hBtn(active === 'cloud' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.15)', '#fff')}
@@ -116,9 +180,11 @@ export default function App() {
 
       {/* ══ BODY ══ */}
       {isMobile ? (
-        <MobileLayout cv={cv} setCV={setCV} active={active} setActive={setActive}
+        <MobileLayout cv={cv} setCV={setAndSave} active={active} setActive={setActive}
           showPreview={showPreview} setShowPreview={setShowPreview}
-          slotsHook={slotsHook} t={t} EditorContent={EditorContent} activeSection={activeSection} />
+          t={t} EditorContent={EditorContent} activeSection={activeSection}
+          displayCV={displayCV} previewIdx={previewIdx} previewLabel={previewLabel}
+          navigatePreview={navigatePreview} saves={saves} />
       ) : (
         <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
           <nav style={{
@@ -159,36 +225,56 @@ export default function App() {
             </div>
           </main>
 
-          {showPreview && (
-            <div style={{ width: previewPanelW + 32, background: '#111', overflowY: 'auto', flexShrink: 0, borderLeft: `1px solid ${t.border}` }}>
-              <div style={{ padding: '10px 14px', borderBottom: '1px solid #222' }}>
-                <span style={{ color: C.teal, fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Aperçu live</span>
-              </div>
-              <div style={{ padding: 16, display: 'flex', justifyContent: 'center' }}>
-                <div style={{ boxShadow: '0 4px 24px rgba(0,0,0,0.6)' }}>
-                  <CVPreview cv={cv} scale={scale} />
-                </div>
-              </div>
-            </div>
-          )}
+          {showPreview && <PreviewPanel />}
         </div>
       )}
-
-      <input ref={slotsHook.fileInputRef} type="file" accept=".pdf" style={{ display: 'none' }} onChange={slotsHook.handleFileChange} />
     </div>
+  )
+}
+
+function navArrowStyle(active) {
+  return {
+    background: active ? 'rgba(255,255,255,0.08)' : 'transparent',
+    border: '1px solid ' + (active ? '#444' : '#2a2a2a'),
+    color: active ? '#fff' : '#333',
+    borderRadius: 7, width: 30, height: 30,
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    cursor: active ? 'pointer' : 'not-allowed',
+    fontSize: 16, fontWeight: 700, transition: 'all .15s', flexShrink: 0,
+  }
+}
+
+function fmtShort(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+    + ' · ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })
+}
+
+export default function App() {
+  return (
+    <GhostingProvider>
+      <AppInner />
     </GhostingProvider>
   )
 }
 
-function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPreview, slotsHook, t, EditorContent, activeSection }) {
+function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPreview, t, EditorContent, activeSection, displayCV, previewIdx, previewLabel, navigatePreview, saves }) {
   const scale = (window.innerWidth - 32) / 794
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 12px 4px' }}>
         {showPreview ? (
           <div>
-            <div style={{ textAlign: 'center', color: C.teal, fontSize: 11, fontWeight: 700, marginBottom: 12, textTransform: 'uppercase', letterSpacing: 1 }}>Aperçu</div>
-            <div style={{ overflowX: 'auto' }}><CVPreview cv={cv} scale={scale} /></div>
+            {/* Nav arrows */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <button onClick={() => navigatePreview(1)} disabled={previewIdx >= saves.length} style={navArrowStyle(previewIdx < saves.length)}>←</button>
+              <div style={{ textAlign: 'center' }}>
+                <div style={{ color: previewIdx === 0 ? C.teal : '#e0b84a', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>{previewLabel}</div>
+              </div>
+              <button onClick={() => navigatePreview(-1)} disabled={previewIdx === 0} style={navArrowStyle(previewIdx > 0)}>→</button>
+            </div>
+            <div style={{ overflowX: 'auto' }}><CVPreview cv={displayCV} scale={scale} /></div>
           </div>
         ) : (
           <div>
@@ -214,9 +300,7 @@ function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPrevie
             cursor: 'pointer', fontWeight: active === s.id && !showPreview ? 700 : 400,
           }}>
             <span style={{ fontSize: 17 }}>{s.icon}</span>
-            <span style={{ fontSize: 8, whiteSpace: 'nowrap' }}>
-              {s.label.length > 7 ? s.label.slice(0, 6) + '…' : s.label}
-            </span>
+            <span style={{ fontSize: 8, whiteSpace: 'nowrap' }}>{s.label.length > 7 ? s.label.slice(0, 6) + '…' : s.label}</span>
           </button>
         ))}
         <button onClick={() => setShowPreview(v => !v)} style={{
