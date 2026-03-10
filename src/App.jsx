@@ -314,13 +314,4 @@ function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPrevie
   )
 }
 
-function navArrowStyle(active) {
-  return {
-    background: active ? 'rgba(255,255,255,0.08)' : 'transparent',
-    border: '1px solid ' + (active ? '#444' : '#2a2a2a'),
-    color: active ? '#fff' : '#333', borderRadius: 7, width: 30, height: 30,
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    cursor: active ? 'pointer' : 'not-allowed',
-    fontSize: 16, fontWeight: 700, transition: 'all .15s', flexShrink: 0,
-  }
-}
+
