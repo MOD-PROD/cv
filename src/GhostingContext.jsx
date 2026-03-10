@@ -1,265 +1,181 @@
+/**
+ * GhostingContext — intégration TelegraphDB v2 pour CV Editor
+ * Auth : magic link via Worker + Google Password Manager
+ * Stockage : Collection Telegraph
+ */
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { AuthModule, Collection, Telegraph, Crypto } from './telegraphdb.js'
 
-const WORKER_URL = 'https://telegraphdb-worker.gonzo-artistik.workers.dev'
-const APP_ID     = 'cv-editor'
-const SESSION_KEY = 'ghosting-session'
-
-// ─── Helpers Telegraph ───────────────────────────────────────────────────────
-
-async function telegraphStore(token, content) {
-  const r = await fetch('https://api.telegra.ph/createPage', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      access_token: token,
-      title: `cv-editor-save-${Date.now()}`,
-      content: [{ tag: 'p', children: [JSON.stringify(content)] }],
-      return_content: false,
-    }),
-  })
-  const d = await r.json()
-  if (!d.ok) throw new Error(d.error || 'Telegraph store failed')
-  return d.result.path // e.g. "cv-editor-save-123456"
-}
-
-async function telegraphFetch(path) {
-  const r = await fetch(`https://api.telegra.ph/getPage/${path}?return_content=true`)
-  const d = await r.json()
-  if (!d.ok) throw new Error(d.error || 'Telegraph fetch failed')
-  const text = d.result.content?.[0]?.children?.[0] ?? ''
-  return JSON.parse(text)
-}
-
-async function telegraphEdit(token, path, content) {
-  const r = await fetch('https://api.telegra.ph/editPage/' + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      access_token: token,
-      title: `cv-editor-save-${Date.now()}`,
-      content: [{ tag: 'p', children: [JSON.stringify(content)] }],
-      return_content: false,
-    }),
-  })
-  const d = await r.json()
-  if (!d.ok) throw new Error(d.error || 'Telegraph edit failed')
-}
-
-// ─── Index node : liste des sauvegardes ──────────────────────────────────────
-// On stocke l'index comme 1er noeud Telegraph de l'utilisateur
-
-async function loadIndex(token, indexPath) {
-  if (!indexPath) return []
-  try {
-    const data = await telegraphFetch(indexPath)
-    return Array.isArray(data) ? data : []
-  } catch {
-    return []
-  }
-}
-
-async function saveIndex(token, indexPath, list) {
-  if (indexPath) {
-    await telegraphEdit(token, indexPath, list)
-    return indexPath
-  } else {
-    return await telegraphStore(token, list)
-  }
-}
-
-// ─── Worker auth ─────────────────────────────────────────────────────────────
-
-async function sendMagicLink(email) {
-  const r = await fetch(`${WORKER_URL}/auth/magic/send`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, appId: APP_ID }),
-  })
-  const d = await r.json()
-  if (!r.ok) throw new Error(d.error || 'Envoi du lien échoué')
-  return d
-}
-
-async function recoverSession(email) {
-  const r = await fetch(`${WORKER_URL}/auth/recover/request`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, appId: APP_ID }),
-  })
-  const d = await r.json()
-  if (!r.ok) throw new Error(d.error || 'Récupération échouée')
-  return d
-}
-
-// ─── Context ──────────────────────────────────────────────────────────────────
+const WORKER_URL  = 'https://telegraphdb-worker.gonzo-artistik.workers.dev'
+const APP_ID      = 'cv-editor'
+const APP_SECRET  = ''
+const SESSION_KEY = 'tdb-session-cv'
+const INDEX_KEY   = 'tdb-index-cv'
 
 const GhostingCtx = createContext(null)
 
-export function GhostingProvider({ children }) {
-  const [session, setSession]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY)) } catch { return null }
-  })
-  const [cloudSaves, setCloudSaves] = useState([])
-  const [indexPath,  setIndexPath]  = useState(null)
-  const [loading,    setLoading]    = useState(false)
-  const [authStep,   setAuthStep]   = useState('idle') // idle | sending | sent | error
-  const [authError,  setAuthError]  = useState(null)
-  const [cloudError, setCloudError] = useState(null)
+function loadSession()   { try { return JSON.parse(localStorage.getItem(SESSION_KEY)) } catch { return null } }
+function loadIndexPath() { return localStorage.getItem(INDEX_KEY) || null }
 
-  // Persist session
+export function GhostingProvider({ children }) {
+  const [session,    setSession]    = useState(loadSession)
+  const [indexPath,  setIndexPath]  = useState(loadIndexPath)
+  const [cloudSaves, setCloudSaves] = useState([])
+  const [loading,    setLoading]    = useState(false)
+  const [cloudError, setCloudError] = useState(null)
+  const [authStep,   setAuthStep]   = useState('idle')
+  const [authError,  setAuthError]  = useState(null)
+  const [autoCred,   setAutoCred]   = useState(null)
+
+  const auth = new AuthModule({ workerUrl: WORKER_URL, appId: APP_ID, appSecret: APP_SECRET })
+
+  useEffect(() => {
+    auth.loadCredentials('optional').then(c => { if (c) setAutoCred(c) }).catch(() => {})
+    const params = new URLSearchParams(window.location.search)
+    const magic   = params.get('magic')
+    const recover = params.get('recover')
+    if (magic)   handleMagicConfirm(magic)
+    if (recover) handleRecoverConfirm(recover)
+  }, [])
+
   useEffect(() => {
     if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session))
-    else localStorage.removeItem(SESSION_KEY)
+    else         localStorage.removeItem(SESSION_KEY)
+    if (session?.token) fetchCloudSaves(session.token, indexPath)
   }, [session])
 
-  // Handle magic link callback (?token=...&email=...)
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const token  = params.get('token')
-    const email  = params.get('email')
-    if (token && email) {
-      // Confirm magic link via worker to get Telegraph token
-      fetch(`${WORKER_URL}/auth/magic/confirm?token=${token}&email=${encodeURIComponent(email)}&appId=${APP_ID}`)
-        .then(r => r.json())
-        .then(d => {
-          if (d.telegraphToken) {
-            const s = { email, telegraphToken: d.telegraphToken, indexPath: d.indexPath || null }
-            setSession(s)
-            setIndexPath(d.indexPath || null)
-          }
-          // Clean URL
-          window.history.replaceState({}, '', window.location.pathname)
-        })
-        .catch(() => {})
-    }
-  }, [])
-
-  // Load cloud saves when session is ready
-  useEffect(() => {
-    if (!session?.telegraphToken) return
-    setIndexPath(session.indexPath || null)
-    fetchCloudSaves(session.telegraphToken, session.indexPath || null)
-  }, [session])
+  function getCollection(token, idxPath) {
+    const col = new Collection({ token, name: 'saves', appName: APP_ID, options: { naming: 'prefix', prefix: 'cv-save' } })
+    if (idxPath) col.indexPath = idxPath
+    return col
+  }
 
   const fetchCloudSaves = useCallback(async (token, idxPath) => {
-    setLoading(true)
-    setCloudError(null)
+    setLoading(true); setCloudError(null)
     try {
-      const list = await loadIndex(token, idxPath)
-      setCloudSaves(list)
-    } catch (e) {
-      setCloudError(e.message)
-    } finally {
-      setLoading(false)
-    }
+      const col   = getCollection(token, idxPath)
+      const pages = await col.getAll()
+      const saves = []
+      for (const p of pages) {
+        try {
+          const path   = p.path || Telegraph.urlToPath(p.url)
+          const result = await col.get(path)
+          if (result.data?.cv) saves.push({ path, name: result.data?.name || path, savedAt: result.data?.savedAt || null })
+        } catch {}
+      }
+      setCloudSaves(saves)
+    } catch (e) { setCloudError(e.message) }
+    finally { setLoading(false) }
   }, [])
 
-  // ── Auth actions ────────────────────────────────────────────────────────────
-
-  const requestMagicLink = async (email) => {
-    setAuthError(null)
-    setAuthStep('sending')
-    try {
-      await sendMagicLink(email)
-      setAuthStep('sent')
-    } catch (e) {
-      setAuthError(e.message)
-      setAuthStep('error')
-    }
-  }
-
-  const requestRecovery = async (email) => {
-    setAuthError(null)
-    setAuthStep('sending')
-    try {
-      await recoverSession(email)
-      setAuthStep('sent')
-    } catch (e) {
-      setAuthError(e.message)
-      setAuthStep('error')
-    }
-  }
-
-  const logout = () => {
-    setSession(null)
-    setCloudSaves([])
-    setIndexPath(null)
-    setAuthStep('idle')
-  }
-
-  // ── CRUD sauvegardes cloud ──────────────────────────────────────────────────
-
-  const cloudSave = async (cv, name) => {
-    if (!session?.telegraphToken) throw new Error('Non connecté')
+  async function handleMagicConfirm(magicToken) {
     setLoading(true)
-    setCloudError(null)
     try {
-      const label    = name || [cv.prenom, cv.nom].filter(Boolean).join(' ') || 'Sauvegarde'
-      const record   = { name: label, savedAt: new Date().toISOString(), cv }
-      const path     = await telegraphStore(session.telegraphToken, record)
-      const newList  = [...cloudSaves, { path, name: label, savedAt: record.savedAt }]
-      const newIdx   = await saveIndex(session.telegraphToken, indexPath, newList)
+      const r = await fetch(`${WORKER_URL}/auth/magic/confirm?token=${magicToken}`)
+      const d = await r.json()
+      if (!d.ok) throw new Error(d.error)
+      let token
+      if (d.isNew) { token = d.token }
+      else { const rk = await Crypto.deriveRecoveryKey(d.email); token = await Crypto.decrypt(d.encryptedToken, rk) }
+      await Promise.allSettled([auth.register(d.email, token), auth.saveCredentials(d.email, token)])
+      window.history.replaceState({}, '', window.location.pathname)
+      openSession(d.email, token)
+    } catch (e) { setAuthError(e.message || 'Lien invalide'); setAuthStep('error') }
+    setLoading(false)
+  }
+
+  async function handleRecoverConfirm(recoveryToken) {
+    setLoading(true)
+    try {
+      const r = await fetch(`${WORKER_URL}/auth/recover/confirm?token=${recoveryToken}`)
+      const d = await r.json()
+      if (!d.ok) throw new Error(d.error)
+      const rk    = await Crypto.deriveRecoveryKey(d.email)
+      const token = await Crypto.decrypt(d.encryptedToken, rk)
+      await auth.saveCredentials(d.email, token)
+      window.history.replaceState({}, '', window.location.pathname)
+      openSession(d.email, token)
+    } catch (e) { setAuthError(e.message || 'Lien invalide'); setAuthStep('error') }
+    setLoading(false)
+  }
+
+  function openSession(email, token) { setSession({ email, token }); setAuthStep('idle'); setAuthError(null) }
+
+  const sendMagicLink = async (email) => {
+    setAuthError(null); setAuthStep('sending')
+    try {
+      const r = await fetch(`${WORKER_URL}/auth/magic/send`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Id': APP_ID }, body: JSON.stringify({ email, appId: APP_ID, baseUrl: window.location.origin }) })
+      const d = await r.json()
+      if (!d.ok) throw new Error(d.error)
+      setAuthStep('sent')
+    } catch (e) { setAuthError(e.message); setAuthStep('error') }
+  }
+
+  const sendRecovery = async (email) => {
+    setAuthError(null); setAuthStep('sending')
+    try {
+      const r = await fetch(`${WORKER_URL}/auth/recover/request`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-App-Id': APP_ID }, body: JSON.stringify({ email, appId: APP_ID, baseUrl: window.location.origin }) })
+      const d = await r.json()
+      if (!d.ok) throw new Error(d.error)
+      setAuthStep('recoverySent')
+    } catch (e) { setAuthError(e.message); setAuthStep('error') }
+  }
+
+  const loginWithCredential = async (cred) => {
+    setLoading(true)
+    try { await Telegraph.getAccount(cred.token); openSession(cred.email, cred.token) }
+    catch { setAuthError('Token invalide.'); setAutoCred(null) }
+    setLoading(false)
+  }
+
+  const logout = async () => {
+    await auth.logout()
+    setSession(null); setCloudSaves([]); setIndexPath(null)
+    localStorage.removeItem(INDEX_KEY)
+    setAuthStep('idle'); setAuthError(null)
+  }
+
+  const cloudSave = async (cv) => {
+    if (!session?.token) throw new Error('Non connecté')
+    setLoading(true); setCloudError(null)
+    try {
+      const col = getCollection(session.token, indexPath)
       if (!indexPath) {
-        setIndexPath(newIdx)
-        setSession(s => ({ ...s, indexPath: newIdx }))
+        await col.init()
+        setIndexPath(col.indexPath)
+        localStorage.setItem(INDEX_KEY, col.indexPath)
       }
-      setCloudSaves(newList)
-    } catch (e) {
-      setCloudError(e.message)
-      throw e
-    } finally {
-      setLoading(false)
-    }
+      const name = [cv.prenom, cv.nom].filter(Boolean).join(' ') || 'Sauvegarde'
+      const data = { name, savedAt: new Date().toISOString(), cv }
+      const res  = await col.add(data, { title: `cv-save-${Date.now()}` })
+      setCloudSaves(prev => [...prev, { path: res.path, name, savedAt: data.savedAt }])
+    } catch (e) { setCloudError(e.message); throw e }
+    finally { setLoading(false) }
   }
 
   const cloudLoad = async (path) => {
-    setLoading(true)
-    setCloudError(null)
-    try {
-      const record = await telegraphFetch(path)
-      return record.cv
-    } catch (e) {
-      setCloudError(e.message)
-      throw e
-    } finally {
-      setLoading(false)
-    }
+    if (!session?.token) throw new Error('Non connecté')
+    setLoading(true); setCloudError(null)
+    try { const col = getCollection(session.token, indexPath); const r = await col.get(path); return r.data?.cv }
+    catch (e) { setCloudError(e.message); throw e }
+    finally { setLoading(false) }
   }
 
   const cloudDelete = async (path) => {
-    if (!session?.telegraphToken) throw new Error('Non connecté')
-    setLoading(true)
-    setCloudError(null)
-    try {
-      // On "ghost" le contenu du noeud (remplace par objet vide)
-      await telegraphEdit(session.telegraphToken, path, { deleted: true })
-      const newList = cloudSaves.filter(s => s.path !== path)
-      await saveIndex(session.telegraphToken, indexPath, newList)
-      setCloudSaves(newList)
-    } catch (e) {
-      setCloudError(e.message)
-      throw e
-    } finally {
-      setLoading(false)
-    }
+    if (!session?.token) throw new Error('Non connecté')
+    setLoading(true); setCloudError(null)
+    try { const col = getCollection(session.token, indexPath); await col.clear(path); setCloudSaves(prev => prev.filter(s => s.path !== path)) }
+    catch (e) { setCloudError(e.message); throw e }
+    finally { setLoading(false) }
   }
 
-  const refreshCloud = () => {
-    if (session?.telegraphToken) fetchCloudSaves(session.telegraphToken, indexPath)
-  }
+  const refreshCloud = () => { if (session?.token) fetchCloudSaves(session.token, indexPath) }
 
   return (
-    <GhostingCtx.Provider value={{
-      session, authStep, authError, cloudError, loading, cloudSaves,
-      requestMagicLink, requestRecovery, logout,
-      cloudSave, cloudLoad, cloudDelete, refreshCloud,
-      setAuthStep, setAuthError,
-    }}>
+    <GhostingCtx.Provider value={{ session, autoCred, authStep, authError, loading, sendMagicLink, sendRecovery, loginWithCredential, logout, setAuthStep, setAuthError, cloudSaves, cloudError, cloudSave, cloudLoad, cloudDelete, refreshCloud }}>
       {children}
     </GhostingCtx.Provider>
   )
 }
 
-export function useGhosting() {
-  return useContext(GhostingCtx)
-}
+export function useGhosting() { return useContext(GhostingCtx) }
