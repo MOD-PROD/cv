@@ -3,8 +3,10 @@ import { C, initialCV } from './data.js'
 import { useTheme } from './ThemeContext.jsx'
 import { useSlots } from './hooks/useSlots.js'
 import { printCV } from './utils/printCV.js'
+import { GhostingProvider } from './GhostingContext.jsx'
 import CVPreview        from './components/CVPreview.jsx'
 import SlotsPanel       from './components/SlotsPanel.jsx'
+import CloudPanel       from './components/CloudPanel.jsx'
 import SectionIdentite    from './sections/SectionIdentite.jsx'
 import SectionProfil      from './sections/SectionProfil.jsx'
 import SectionCompetences from './sections/SectionCompetences.jsx'
@@ -18,9 +20,10 @@ const SECTIONS = [
   { id: 'formations',  label: 'Formations',     icon: '🎓' },
   { id: 'experiences', label: 'Expériences',    icon: '💼' },
   { id: 'slots',       label: 'Sauvegardes',    icon: '🗂️' },
+  { id: 'cloud',       label: 'Cloud',          icon: '👻' },
 ]
 
-const MOBILE_SECTIONS = SECTIONS.filter(s => s.id !== 'slots')
+const MOBILE_SECTIONS = SECTIONS.filter(s => s.id !== 'slots' && s.id !== 'cloud')
 
 export default function App() {
   const { dark, setDark, t } = useTheme()
@@ -56,10 +59,12 @@ export default function App() {
       {active === 'formations'  && <SectionFormations  cv={cv} setCV={setCV} />}
       {active === 'experiences' && <SectionExperiences cv={cv} setCV={setCV} />}
       {active === 'slots'       && <SlotsPanel {...slotsHook} />}
+      {active === 'cloud'       && <CloudPanel cv={cv} setCV={setCV} />}
     </>
   )
 
   return (
+    <GhostingProvider>
     <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: t.bg, fontFamily: 'Verdana, Geneva, sans-serif', transition: 'background 0.3s, color 0.3s' }}>
 
       {/* ══ HEADER ══ */}
@@ -81,6 +86,12 @@ export default function App() {
             style={hBtn(active === 'slots' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.15)', '#fff')}
             title="Sauvegardes">
             {isMobile ? '🗂️' : '🗂️ Sauvegardes'}
+          </button>
+
+          <button onClick={() => setActive('cloud')}
+            style={hBtn(active === 'cloud' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.15)', '#fff')}
+            title="Cloud GhostingDB">
+            {isMobile ? '👻' : '👻 Cloud'}
           </button>
 
           {!isMobile && (
@@ -165,6 +176,7 @@ export default function App() {
 
       <input ref={slotsHook.fileInputRef} type="file" accept=".pdf" style={{ display: 'none' }} onChange={slotsHook.handleFileChange} />
     </div>
+    </GhostingProvider>
   )
 }
 
