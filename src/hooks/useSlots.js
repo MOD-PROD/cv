@@ -1,12 +1,16 @@
 import { useState, useEffect, useRef } from 'react'
 import { extractCVFromPDF } from '../utils/printCV.js'
+import { STORAGE_KEY_SLOTS } from '../storageKeys.js'
 
-const STORAGE_KEY = 'cv-slots'
 const MAX_SLOTS = 5
+
+function isValidCV(cv) {
+  return cv && typeof cv === 'object' && 'nom' in cv
+}
 
 function loadSlots() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY_SLOTS)
     return raw ? JSON.parse(raw) : Array(MAX_SLOTS).fill(null)
   } catch {
     return Array(MAX_SLOTS).fill(null)
@@ -17,10 +21,15 @@ export function useSlots(cv, setCV) {
   const [slots, setSlots]             = useState(loadSlots)
   const [importError, setImportError] = useState(null)
   const [importing, setImporting]     = useState(false)
+  const [storageError, setStorageError] = useState(null)
   const fileInputRef                  = useRef(null)
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(slots))
+    try {
+      localStorage.setItem(STORAGE_KEY_SLOTS, JSON.stringify(slots))
+    } catch {
+      setStorageError('Le stockage local est indisponible. Les sauvegardes ne seront pas conservées.')
+    }
   }, [slots])
 
   const saveToSlot = (idx) => {
@@ -31,7 +40,9 @@ export function useSlots(cv, setCV) {
   }
 
   const loadFromSlot = (idx) => {
-    if (slots[idx]) setCV(JSON.parse(JSON.stringify(slots[idx].cv)))
+    if (slots[idx] && isValidCV(slots[idx].cv)) {
+      setCV(JSON.parse(JSON.stringify(slots[idx].cv)))
+    }
   }
 
   const deleteSlot = (idx) => {
@@ -66,5 +77,6 @@ export function useSlots(cv, setCV) {
     slots, saveToSlot, loadFromSlot, deleteSlot,
     importFromPDF, fileInputRef, handleFileChange,
     importError, setImportError, importing,
+    storageError, setStorageError,
   }
 }

@@ -1,8 +1,22 @@
 import { C } from '../data.js'
 
+function toBase64(str) {
+  const bytes = new TextEncoder().encode(str)
+  let binary = ''
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return btoa(binary)
+}
+
+function fromBase64(b64) {
+  const binary = atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new TextDecoder().decode(bytes)
+}
+
 function encodeCV(cv) {
   try {
-    return btoa(unescape(encodeURIComponent(JSON.stringify(cv))))
+    return toBase64(JSON.stringify(cv))
   } catch { return '' }
 }
 
@@ -157,7 +171,7 @@ export function extractCVFromPDF(file) {
           const pipeIdx = titleMatch[1].indexOf('|')
           if (pipeIdx !== -1) {
             const b64 = titleMatch[1].slice(pipeIdx + 1)
-            const cv = JSON.parse(decodeURIComponent(escape(atob(b64))))
+            const cv = JSON.parse(fromBase64(b64))
             resolve(cv); return
           }
         }
@@ -177,7 +191,7 @@ export function extractCVFromPDF(file) {
             }
             if (b64.length > 50) {
               try {
-                const cv = JSON.parse(decodeURIComponent(escape(atob(b64))))
+                const cv = JSON.parse(fromBase64(b64))
                 if (cv && cv.nom !== undefined) { resolve(cv); return }
               } catch {}
             }

@@ -1,8 +1,14 @@
+import { useState, useEffect } from 'react'
 import Field from '../components/Field.jsx'
 
 export default function SectionIdentite({ cv, setCV }) {
   const u = (f, v) => setCV(p => ({ ...p, [f]: v }))
-  const isNarrow = window.innerWidth < 520
+  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 520)
+  useEffect(() => {
+    const handler = () => setIsNarrow(window.innerWidth < 520)
+    window.addEventListener('resize', handler)
+    return () => window.removeEventListener('resize', handler)
+  }, [])
   const grid = isNarrow ? {} : { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 24px' }
 
   return (

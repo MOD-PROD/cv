@@ -1,17 +1,25 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { C } from './data.js'
+import { STORAGE_KEY_THEME } from './storageKeys.js'
 
 const ThemeCtx = createContext(null)
 
 export function ThemeProvider({ children }) {
   const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem('cv-dark-mode')
-    if (saved !== null) return saved === 'true'
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_THEME)
+      if (saved !== null) return saved === 'true'
+    } catch {}
+    try {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches
+    } catch {}
+    return false
   })
 
   useEffect(() => {
-    localStorage.setItem('cv-dark-mode', dark)
+    try {
+      localStorage.setItem(STORAGE_KEY_THEME, dark)
+    } catch {}
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
   }, [dark])
 

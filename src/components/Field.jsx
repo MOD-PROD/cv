@@ -1,7 +1,9 @@
 import { useTheme } from '../ThemeContext.jsx'
 
 export default function Field({ label, value, onChange, multiline = false, rows = 3 }) {
-  const { t } = useTheme()
+  const theme = useTheme()
+  if (!theme) return null
+  const { t } = theme
 
   const base = {
     width: '100%',

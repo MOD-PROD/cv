@@ -13,6 +13,7 @@ function fmt(iso) {
 export default function SlotsPanel({
   slots, saveToSlot, loadFromSlot, deleteSlot,
   importFromPDF, importError, setImportError, importing,
+  storageError, setStorageError,
 }) {
   const { t } = useTheme()
   const [confirmSave, setConfirmSave] = useState(null)
@@ -59,6 +60,14 @@ export default function SlotsPanel({
           {importing ? '⏳ Lecture…' : 'Ouvrir PDF'}
         </button>
       </div>
+
+      {/* Storage error */}
+      {storageError && (
+        <div style={{ background: '#fee', border: '1px solid #f88', borderRadius: 8, padding: '10px 14px', marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: 12, color: '#c00' }}>⚠️ {storageError}</span>
+          <button onClick={() => setStorageError(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c00', fontSize: 16 }}>×</button>
+        </div>
+      )}
 
       {/* Import error */}
       {importError && (

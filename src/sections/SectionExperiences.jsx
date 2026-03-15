@@ -1,8 +1,15 @@
+import { useState, useEffect } from 'react'
 import { C } from '../data.js'
 import { useTheme } from '../ThemeContext.jsx'
 
 export default function SectionExperiences({ cv, setCV }) {
   const { t } = useTheme()
+  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth < 520)
+  useEffect(() => {
+    const handler = () => setIsNarrow(window.innerWidth < 520)
+    window.addEventListener('resize', handler)
+    return () => window.removeEventListener('resize', handler)
+  }, [])
   const inp = (bold, color) => ({
     width: '100%', padding: '7px 10px', borderRadius: 5,
     border: `1.5px solid ${t.border}`, fontSize: 13,
@@ -15,7 +22,9 @@ export default function SectionExperiences({ cv, setCV }) {
     setCV(p => ({ ...p, experiences: a }))
   }
   const move = (i, dir) => {
-    const a = [...cv.experiences]; [a[i], a[i+dir]] = [a[i+dir], a[i]]
+    const newIdx = i + dir
+    if (newIdx < 0 || newIdx >= cv.experiences.length) return
+    const a = [...cv.experiences]; [a[i], a[newIdx]] = [a[newIdx], a[i]]
     setCV(p => ({ ...p, experiences: a }))
   }
 
@@ -32,7 +41,7 @@ export default function SectionExperiences({ cv, setCV }) {
                 style={{ background: '#fee', color: '#c00', border: 'none', borderRadius: 5, padding: '3px 9px', fontSize: 11, cursor: 'pointer' }}>✕</button>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: window.innerWidth < 520 ? '1fr' : '120px 1fr', gap: '0 14px', marginBottom: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : '120px 1fr', gap: '0 14px', marginBottom: 10 }}>
             <div>
               <label style={{ fontSize: 9, color: C.teal, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>Période</label>
               <input value={exp.periode} onChange={e => update(i,'periode',e.target.value)} style={inp(true, C.orangeDark)}
