@@ -262,6 +262,7 @@ export default function App() {
 }
 
 function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPreview, t, EditorContent, activeSection, displayCV, previewIdx, previewLabel, navigatePreview, saves, onOpenUserModal }) {
+  const { session } = useGhosting()
   const scale = (window.innerWidth - 32) / 794
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -308,6 +309,14 @@ function MobileLayout({ cv, setCV, active, setActive, showPreview, setShowPrevie
         }}>
           <span style={{ fontSize: 17 }}>👁️</span>
           <span style={{ fontSize: 8 }}>Aperçu</span>
+        </button>
+        <button onClick={onOpenUserModal} style={{
+          flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
+          padding: '7px 2px', border: 'none', borderTop: '3px solid transparent',
+          background: 'transparent', color: session ? C.teal : t.textSub, cursor: 'pointer',
+        }}>
+          <span style={{ fontSize: 17 }}>{session ? '✓' : '👤'}</span>
+          <span style={{ fontSize: 8 }}>Compte</span>
         </button>
       </nav>
     </div>
